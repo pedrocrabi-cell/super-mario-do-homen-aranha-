@@ -1,0 +1,304 @@
+// ==========================================
+// CONFIGURAÇÕES INICIAIS E CANVAS
+// ==========================================
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+// Elementos da Interface (HTML)
+const scoreEl = document.getElementById("score");
+const livesEl = document.getElementById("lives");
+const overlay = document.getElementById("overlay");
+const overlayTitle = document.getElementById("overlay-title");
+const overlayMessage = document.getElementById("overlay-message");
+
+// Configurações Globais do Jogo
+const GRAVITY = 0.5;
+let score = 0;
+let lives = 3;
+let gameOver = false;
+
+// ==========================================
+// CONTROLES DO JOGADOR
+// ==========================================
+const keys = {
+  left: false,
+  right: false,
+  up: false
+};
+
+// Detecta quando uma tecla é pressionada
+window.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = true;
+  if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = true;
+  if (e.key === " " || e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
+    keys.up = true;
+  }
+});
+
+// Detecta quando uma tecla é solta
+window.addEventListener("keyup", (e) => {
+  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") keys.left = false;
+  if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") keys.right = false;
+  if (e.key === " " || e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
+    keys.up = false;
+  }
+});
+
+// ==========================================
+// ESTRUTURAS DO JOGO (OBJETOS E FASES)
+// ==========================================
+
+// Objeto do Jogador
+const player = {
+  x: 50,
+  y: 300,
+  width: 30,
+  height: 40,
+  color: "#ff4757", // Cor do jogador
+  speed: 4,
+  vx: 0,
+  vy: 0,
+  grounded: false,
+
+  draw() {
+    ctx.fillStyle = this.color;
+    ctx.fillRect(this.x, this.y, this.width, this.height);
+
+    // Olhos do jogador (detalhe simples)
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(this.x + 18, this.y + 8, 6, 6);
+  },
+
+  update() {
+    // Movimento Horizontal
+    if (keys.left) this.vx = -this.speed;
+    else if (keys.right) this.vx = this.speed;
+    else this.vx = 0;
+
+    // Pulo (apenas se estiver tocando o chão/plataforma)
+    if (keys.up && this.grounded) {
+      this.vy = -10.5; // Força do pulo
+      this.grounded = false;
+    }
+
+    // Aplica a gravidade
+    this.vy += GRAVITY;
+
+    // Atualiza posições
+    this.x += this.vx;
+    this.y += this.vy;
+
+    // Limites laterais da tela
+    if (this.x < 0) this.x = 0;
+    if (this.x + this.width > canvas.width) this.x = canvas.width - this.width;
+
+    // Queda fora do mapa (abismo)
+    if (this.y > canvas.height) {
+      takeDamage();
+    }
+  }
+};
+
+// Plataformas do mapa
+const platforms = [
+  { x: 0, y: 360, width: 800, height: 40 },   // Chão principal
+  { x: 150, y: 270, width: 120, height: 15 }, // Plataforma 1
+  { x: 340, y: 210, width: 130, height: 15 }, // Plataforma 2
+  { x: 530, y: 150, width: 140, height: 15 }, // Plataforma 3
+  { x: 220, y: 110, width: 80, height: 15 }   // Plataforma alta
+];
+
+// Moedas para coletar
+let coins = [
+  { x: 190, y: 230, radius: 8, collected: false },
+  { x: 390, y: 170, radius: 8, collected: false },
+  { x: 580, y: 110, radius: 8, collected: false },
+  { x: 250, y: 70,  radius: 8, collected: false }
+];
+
+// Inimigos
+const enemies = [
+  { x: 350, y: 190, width: 20, height: 20, vx: 1.5, minX: 340, maxX: 450 },
+  { x: 540, y: 130, width: 20, height: 20, vx: 2, minX: 530, maxX: 650 }
+];
+
+// ==========================================
+// COLISÕES E LÓGICA DO JOGO
+// ==========================================
+
+// Colisão do Jogador com Plataformas
+function checkPlatformCollisions() {
+  player.grounded = false;
+
+  platforms.forEach(plat => {
+    if (
+      player.x < plat.x + plat.width &&
+      player.x + player.width > plat.x &&
+      player.y + player.height >= plat.y &&
+      player.y + player.height <= plat.y + plat.height + player.vy
+    ) {
+      player.grounded = true;
+      player.vy = 0;
+      player.y = plat.y - player.height;
+    }
+  });
+}
+
+// Coleta de Moedas
+function checkCoinCollisions() {
+  coins.forEach(coin => {
+    if (!coin.collected) {
+      // Distância entre a moeda e o centro do jogador
+      let dx = (player.x + player.width / 2) - coin.x;
+      let dy = (player.y + player.height / 2) - coin.y;
+      let distance = Math.sqrt(dx * dx + dy * dy);
+
+      if (distance < coin.radius + player.width / 2) {
+        coin.collected = true;
+        score += 10;
+        scoreEl.textContent = score;
+        checkWinCondition();
+      }
+    }
+  });
+}
+
+// Colisão com Inimigos
+function checkEnemyCollisions() {
+  enemies.forEach(enemy => {
+    if (
+      player.x < enemy.x + enemy.width &&
+      player.x + player.width > enemy.x &&
+      player.y < enemy.y + enemy.height &&
+      player.y + player.height > enemy.y
+    ) {
+      takeDamage();
+    }
+  });
+}
+
+// Receber Dano / Perder Vida
+function takeDamage() {
+  lives--;
+  livesEl.textContent = lives;
+
+  if (lives <= 0) {
+    endGame(false);
+  } else {
+    // Reset da posição do jogador após tomar dano
+    player.x = 50;
+    player.y = 300;
+    player.vx = 0;
+    player.vy = 0;
+  }
+}
+
+// Verifica se venceu o jogo (coletou todas as moedas)
+function checkWinCondition() {
+  const allCollected = coins.every(c => c.collected);
+  if (allCollected) {
+    endGame(true);
+  }
+}
+
+// Finaliza o jogo (Vitória ou Derrota)
+function endGame(isWin) {
+  gameOver = true;
+  overlay.classList.remove("hidden");
+
+  if (isWin) {
+    overlayTitle.textContent = "🏆 Você Venceu!";
+    overlayMessage.textContent = `Parabéns! Pontuação Total: ${score}`;
+  } else {
+    overlayTitle.textContent = "💀 Fim de Jogo!";
+    overlayMessage.textContent = `Suas vidas acabaram. Pontuação: ${score}`;
+  }
+}
+
+// Reinicia o jogo
+function restartGame() {
+  score = 0;
+  lives = 3;
+  gameOver = false;
+  scoreEl.textContent = score;
+  livesEl.textContent = lives;
+  overlay.classList.add("hidden");
+
+  // Reseta jogador
+  player.x = 50;
+  player.y = 300;
+  player.vx = 0;
+  player.vy = 0;
+
+  // Reseta moedas
+  coins.forEach(c => c.collected = false);
+
+  // Reinicia o loop do jogo
+  gameLoop();
+}
+
+// ==========================================
+// LOOP PRINCIPAL E DESENHO NO CANVAS
+// ==========================================
+function update() {
+  if (gameOver) return;
+
+  player.update();
+  checkPlatformCollisions();
+  checkCoinCollisions();
+
+  // Movimenta e atualiza inimigos
+  enemies.forEach(enemy => {
+    enemy.x += enemy.vx;
+    if (enemy.x <= enemy.minX || enemy.x + enemy.width >= enemy.maxX) {
+      enemy.vx *= -1; // Inverte direção
+    }
+  });
+
+  checkEnemyCollisions();
+}
+
+function draw() {
+  // Limpa o Canvas a cada quadro
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // 1. Desenha Plataformas
+  ctx.fillStyle = "#2ed573"; // Cor verde para o topo das plataformas
+  platforms.forEach(plat => {
+    ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+  });
+
+  // 2. Desenha Moedas
+  coins.forEach(coin => {
+    if (!coin.collected) {
+      ctx.beginPath();
+      ctx.arc(coin.x, coin.y, coin.radius, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffa500"; // Cor dourada
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      ctx.closePath();
+    }
+  });
+
+  // 3. Desenha Inimigos
+  ctx.fillStyle = "#ff4757"; // Cor vermelha para inimigos
+  enemies.forEach(enemy => {
+    ctx.fillRect(enemy.x, enemy.y, enemy.width, enemy.height);
+  });
+
+  // 4. Desenha o Jogador
+  player.draw();
+}
+
+// Loop contínuo usando requestAnimationFrame
+function gameLoop() {
+  if (!gameOver) {
+    update();
+    draw();
+    requestAnimationFrame(gameLoop);
+  }
+}
+
+// Inicia o jogo ao carregar o script
+gameLoop();
